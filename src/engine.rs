@@ -123,7 +123,7 @@ pub enum CheckOutcome {
 /// The checks compare each engine entry point, and the evaluator paths that
 /// use them, with the host bit for bit. They are skipped when no engine is
 /// registered or no device session opens. The gamma width sweep lets an engine
-/// decline widths past its own limit. Every other input is small, at most 64
+/// decline widths past its own limit. Every other input is small, at most 70
 /// qubits, and a decline fails the check.
 pub fn run_conformance() -> Vec<(&'static str, CheckOutcome)> {
     let checks = gamma_conformance::CHECKS
@@ -234,19 +234,41 @@ mod gamma_conformance {
     /// wavefront -- taking it past 32 and up to 64 is what exercises the full
     /// 64-lane ballot rather than just its first few bits.
     fn assert_parity(nqubits: usize, ngates: usize, nmeasured: usize, salt: u64) -> bool {
-        let models = models();
         let measured: Vec<usize> = (0..nmeasured.min(nqubits)).collect();
+        // Several check rows so the post-selected table also spans many rows.
+        let check_qubits: Vec<usize> = (0..measured.len().saturating_sub(1).max(1)).collect();
+        let label = format!("nqubits={nqubits} nmeasured={nmeasured}");
+        scores_match(
+            &models(),
+            nqubits,
+            ngates,
+            &measured,
+            &check_qubits,
+            salt,
+            &label,
+        )
+    }
+
+    /// Scores eight random circuits under `models` both ways and asserts
+    /// equality, or returns false if the device declined the batch.
+    fn scores_match(
+        models: &[UNoiseModel],
+        nqubits: usize,
+        ngates: usize,
+        measured: &[usize],
+        check_qubits: &[usize],
+        salt: u64,
+        label: &str,
+    ) -> bool {
         let ctx = GammaContext {
-            noise_models: &models,
+            noise_models: models,
             stabilizers: &[],
-            measured_qubits: &measured,
+            measured_qubits: measured,
         };
 
         let circuits: Vec<CliffordCircuit> = (0..8)
             .map(|s| sample_circuit(nqubits, ngates, 0x9E37_79B9_7F4A_7C15 ^ salt ^ s))
             .collect();
-        // Several check rows so the post-selected table also spans many rows.
-        let check_qubits: Vec<usize> = (0..measured.len().saturating_sub(1).max(1)).collect();
         // Give every other row one or two virtual Zs, varying by candidate, so
         // the post-selected seeds carry more than the check qubit's own bit.
         let virtual_zs: Vec<Vec<Vec<usize>>> = (0..circuits.len())
@@ -266,7 +288,7 @@ mod gamma_conformance {
             .zip(virtual_zs.iter())
             .map(|(circuit, vzs)| GammaCandidate {
                 circuit,
-                check_qubits: &check_qubits,
+                check_qubits,
                 virtual_zs: vzs,
             })
             .collect();
@@ -284,7 +306,7 @@ mod gamma_conformance {
             assert_eq!(
                 a.to_bits(),
                 b.to_bits(),
-                "nqubits={nqubits} nmeasured={nmeasured} candidate {i}: cpu {a} vs gpu {b}"
+                "{label} candidate {i}: cpu {a} vs gpu {b}"
             );
         }
         true
@@ -323,10 +345,70 @@ mod gamma_conformance {
         assert!(accepted > 0, "the device declined every batch");
     }
 
-    pub(super) const CHECKS: &[(&str, fn())] = &[(
-        "device_matches_cpu_bit_for_bit",
-        device_matches_cpu_bit_for_bit,
-    )];
+    /// The host sums gamma generator by generator, model by model, in the
+    /// order the noise list gives, so the order and number of blocks set the
+    /// last bits. The list may hold either kind in any order, and any subset
+    /// of qubits may be measured. Every input is inside the device's limits,
+    /// so a decline fails the check.
+    fn device_matches_cpu_across_noise_and_measurement_layouts() {
+        if device_count() <= 0 {
+            return;
+        }
+        let depol = |rate| UNoiseModel::UniformDepolarizing(UniformDepolarizing::new(rate));
+        let readout = |rate| UNoiseModel::Readout(Readout::new(rate));
+        let noise_lists = [
+            vec![readout(0.02)],
+            vec![depol(0.01)],
+            vec![readout(0.02), depol(0.01)],
+            vec![depol(0.01), depol(0.003), readout(0.02), readout(0.005)],
+            vec![readout(0.017), depol(0.004), readout(0.009), depol(0.012)],
+            vec![depol(0.0), readout(0.0)],
+        ];
+        for (list, models) in noise_lists.iter().enumerate() {
+            for (nqubits, ngates) in [(2usize, 0usize), (5, 30), (12, 80), (70, 300)] {
+                let all: Vec<usize> = (0..nqubits).collect();
+                let every_third: Vec<usize> = (0..nqubits).step_by(3).collect();
+                let mut last_and_middle = vec![nqubits / 2, nqubits - 1];
+                last_and_middle.dedup();
+                let layouts: [(&str, &[usize], &[usize]); 3] = [
+                    ("all measured, check on the last", &all, &[nqubits - 1]),
+                    (
+                        "every third measured, checks on the middle and last",
+                        &every_third,
+                        &last_and_middle,
+                    ),
+                    ("all measured, no checks", &all, &[]),
+                ];
+                for (layout, measured, check_qubits) in layouts {
+                    let label = format!("noise list {list}, nqubits={nqubits}, {layout}");
+                    let salt = (list * 1000 + nqubits) as u64;
+                    assert!(
+                        scores_match(
+                            models,
+                            nqubits,
+                            ngates,
+                            measured,
+                            check_qubits,
+                            salt,
+                            &label
+                        ),
+                        "the device declined: {label}"
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) const CHECKS: &[(&str, fn())] = &[
+        (
+            "device_matches_cpu_bit_for_bit",
+            device_matches_cpu_bit_for_bit,
+        ),
+        (
+            "device_matches_cpu_across_noise_and_measurement_layouts",
+            device_matches_cpu_across_noise_and_measurement_layouts,
+        ),
+    ];
 
     /// Pins the host's gamma for a fixed batch, so a change to the host walk
     /// or the generator enumeration shows up here even with no engine to
@@ -796,6 +878,71 @@ mod ler_conformance {
         }
     }
 
+    /// Any call other than a draw may overwrite the resident sample, so after
+    /// a gamma batch, a host-sample score or a draw parity the same job is
+    /// drawn again rather than scored from what the call left behind.
+    fn the_sample_is_drawn_again_after_any_other_call() {
+        let test = "the resident sample after another call";
+        if !device_or_note(test) {
+            return;
+        }
+        let models = realistic_models();
+        let nshots = 20_000;
+        let seed = 0x0D15_CA4D_u64;
+        let circuit = chain(32);
+        let coverage = chain_coverage(&circuit, &models, 7);
+        let want = host_counts(&coverage, nshots, seed);
+        let job = coverage.prepare_psr_ler_deferred(nshots, Some(seed));
+        if job.deferred().is_none() {
+            declined(test);
+        }
+
+        let small = chain(4);
+        let small_coverage = chain_coverage(&small, &models, 0);
+        let (generators, tables) = pack(&small_coverage, 4);
+        let sample = sample_shots(&generators, 1024, Some(seed));
+        let poisson = PoissonTables::build(&two_rate_generators(), nshots);
+        let measured: Vec<usize> = (0..4).collect();
+        let ctx = GammaContext {
+            noise_models: &models,
+            stabilizers: &[],
+            measured_qubits: &measured,
+        };
+        let candidate = GammaCandidate {
+            circuit: &small,
+            check_qubits: &[0],
+            virtual_zs: &[vec![]],
+        };
+        let others: [(&str, &dyn Fn() -> bool); 3] = [
+            ("gamma_batch", &|| {
+                device::gamma_scores(&ctx, std::slice::from_ref(&candidate)).is_some()
+            }),
+            ("ler_score", &|| {
+                device::ler_counts(&tables, &sample).is_some()
+            }),
+            ("ler_draw_parity", &|| {
+                device::ler_draw_parity(seed, nshots, &poisson, 0).is_some()
+            }),
+        ];
+
+        for (call, other) in others {
+            let (results, _) = device::ler_counts_batch(std::slice::from_ref(&job));
+            let Some(first) = results[0] else {
+                declined(test);
+            };
+            assert_eq!(first, want, "before {call}");
+            if !other() {
+                declined(test);
+            }
+            let (results, draws) = device::ler_counts_batch(std::slice::from_ref(&job));
+            let Some(again) = results[0] else {
+                declined(test);
+            };
+            assert_eq!(draws, 1, "the sample was reused after {call}");
+            assert_eq!(again, want, "after {call}");
+        }
+    }
+
     /// An unseeded job resolves its seed when it is prepared, and the device
     /// draws from that seed.
     fn an_unseeded_job_draws_from_its_resolved_seed() {
@@ -859,6 +1006,10 @@ mod ler_conformance {
         (
             "the_resident_sample_is_reused_and_replaced_across_dispatches",
             the_resident_sample_is_reused_and_replaced_across_dispatches,
+        ),
+        (
+            "the_sample_is_drawn_again_after_any_other_call",
+            the_sample_is_drawn_again_after_any_other_call,
         ),
         (
             "an_unseeded_job_draws_from_its_resolved_seed",
@@ -1198,10 +1349,12 @@ mod device {
                 if super::device_count() <= 0 {
                     return None;
                 }
-                let device = std::env::var("QISKIT_PAULICE_ENGINE_DEVICE")
-                    .ok()
-                    .and_then(|v| v.parse::<i32>().ok())
-                    .unwrap_or(0);
+                let device = match std::env::var("QISKIT_PAULICE_ENGINE_DEVICE") {
+                    Err(std::env::VarError::NotPresent) => 0,
+                    Ok(v) if v.trim().is_empty() => 0,
+                    Ok(v) => v.trim().parse::<i32>().ok()?,
+                    Err(std::env::VarError::NotUnicode(_)) => return None,
+                };
                 let ctx = unsafe { ffi::paulice_gpu_create(device) };
                 if ctx.is_null() {
                     None
@@ -1413,7 +1566,8 @@ mod device {
         };
 
         let session = session()?;
-        let guard = session.lock().ok()?;
+        let mut guard = session.lock().ok()?;
+        guard.resident = None;
         let status = unsafe { ffi::paulice_gpu_gamma_batch(guard.ctx, &batch) };
         drop(guard);
         if status != 0 {
@@ -1615,7 +1769,8 @@ mod device {
             out_logical: &mut logical,
         };
         let session = session()?;
-        let guard = session.lock().ok()?;
+        let mut guard = session.lock().ok()?;
+        guard.resident = None;
         let status = unsafe { ffi::paulice_gpu_ler_score(guard.ctx, &batch) };
         drop(guard);
         (status == 0).then_some(crate::ler::ShotCounts { accepted, logical })
@@ -1666,7 +1821,8 @@ mod device {
             out_after: after.as_mut_ptr(),
         };
         let session = session()?;
-        let guard = session.lock().ok()?;
+        let mut guard = session.lock().ok()?;
+        guard.resident = None;
         let status = unsafe { ffi::paulice_gpu_ler_draw_parity(guard.ctx, &req) };
         drop(guard);
         (status == 0).then_some(DeviceDraw {
@@ -1764,7 +1920,7 @@ mod registration_tests {
     #[test]
     fn conformance_skips_every_check_without_an_engine() {
         let outcomes = run_conformance();
-        assert_eq!(outcomes.len(), 14);
+        assert_eq!(outcomes.len(), 16);
         for (name, outcome) in &outcomes {
             assert!(matches!(outcome, CheckOutcome::Skipped(_)), "{name} ran");
         }

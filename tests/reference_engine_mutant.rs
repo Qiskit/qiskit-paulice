@@ -10,9 +10,10 @@
 // copyright notice, and modified files need to carry a notice indicating
 // that they have been altered from the originals.
 
-//! A broken engine must fail conformance: the checks have to tell a wrong
-//! engine from a right one. One registration serves every fault, since the
-//! fault is switched at run time.
+//! A broken engine must fail conformance, and one that only does what the
+//! header allows must pass: the checks have to tell a wrong engine from a
+//! right one. One registration serves every fault, since the fault is
+//! switched at run time.
 
 mod common;
 
@@ -42,6 +43,8 @@ fn every_injected_fault_fails_conformance() {
     let gamma = failures(Fault::GammaCount);
     let logical = failures(Fault::LogicalCount);
     let draw = failures(Fault::DrawDuplicates);
+    let by_kind = failures(Fault::GammaBlocksByKind);
+    let overwrites = failures(Fault::OverwritesSample);
     let clean = failures(Fault::None);
     let _ = std::panic::take_hook();
 
@@ -69,5 +72,14 @@ fn every_injected_fault_fails_conformance() {
         draw.contains(&"device_leaves_the_stream_where_the_host_does"),
         "{draw:?}"
     );
+    // Only the noise lists with readout ahead of depolarizing tell the two
+    // orders apart, and the first gamma check has none.
+    assert_eq!(
+        by_kind,
+        ["device_matches_cpu_across_noise_and_measurement_layouts"],
+    );
+    // The header lets every call but a draw discard the resident sample, so an
+    // engine that overwrites it is still a conforming engine.
+    assert!(overwrites.is_empty(), "{overwrites:?}");
     assert!(clean.is_empty(), "{clean:?}");
 }

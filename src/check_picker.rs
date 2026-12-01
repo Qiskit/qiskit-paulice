@@ -629,10 +629,17 @@ pub(crate) mod engine_conformance {
         let device = evaluator
             .evaluate_gamma_on_device(&items)
             .expect("the device declined the batch");
+        let batched = evaluator.evaluate_batch(&items);
         assert_eq!(device.len(), items.len());
-        for ((check, vzs), got) in items.iter().zip(&device) {
+        assert_eq!(batched.len(), items.len());
+        for (((check, vzs), got), batch) in items.iter().zip(&device).zip(&batched) {
             let want = evaluator.evaluate(check, vzs);
             assert_eq!(got.to_bits(), want.to_bits(), "{got} vs {want}");
+            assert_eq!(
+                batch.to_bits(),
+                want.to_bits(),
+                "evaluate_batch: {batch} vs {want}"
+            );
         }
     }
 
@@ -709,9 +716,16 @@ pub(crate) mod engine_conformance {
                 "the device declined some candidates"
             );
         }
-        for ((check, vzs), got) in items.iter().zip(&chunked) {
+        let batched = evaluator.evaluate_batch(&items);
+        assert_eq!(batched.len(), items.len());
+        for (((check, vzs), got), batch) in items.iter().zip(&chunked).zip(&batched) {
             let want = evaluator.evaluate(check, vzs);
             assert_eq!(got.to_bits(), want.to_bits(), "{got} vs {want}");
+            assert_eq!(
+                batch.to_bits(),
+                want.to_bits(),
+                "evaluate_batch: {batch} vs {want}"
+            );
         }
     }
 

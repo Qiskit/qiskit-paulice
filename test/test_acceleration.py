@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import unittest
+import warnings
 from unittest import mock
 
 import coheriq
@@ -39,11 +40,45 @@ class TestScoringEngineSeam(unittest.TestCase):
             mock.patch.object(acceleration, "_installed", False),
             mock.patch.object(acceleration, "scoring_engine", return_value=table) as engine,
             mock.patch.object(acceleration, "_register_scoring_engine") as register,
+            mock.patch.object(acceleration, "_scoring_engine_session_available", return_value=True),
+            warnings.catch_warnings(),
         ):
+            warnings.simplefilter("error")
             acceleration.install_scoring_engine()
             acceleration.install_scoring_engine()
         engine.assert_called_once_with()
         register.assert_called_once_with(table)
+
+    def test_warns_when_the_engine_opens_no_device(self):
+        """An engine that registers but opens no device warns once, naming the device setting."""
+        for device, shown in (("gpu1", "'gpu1'"), (None, "unset")):
+            with (
+                self.subTest(device=device),
+                mock.patch.object(acceleration, "_installed", False),
+                mock.patch.object(acceleration, "scoring_engine", return_value=object()),
+                mock.patch.object(acceleration, "_register_scoring_engine"),
+                mock.patch.object(
+                    acceleration, "_scoring_engine_session_available", return_value=False
+                ),
+                mock.patch.object(acceleration, "_scoring_engine_name", return_value="fake"),
+                mock.patch.dict(os.environ),
+            ):
+                os.environ.pop("QISKIT_PAULICE_ENGINE_DEVICE", None)
+                if device is not None:
+                    os.environ["QISKIT_PAULICE_ENGINE_DEVICE"] = device
+                with self.assertWarnsRegex(
+                    RuntimeWarning, rf"fake .*QISKIT_PAULICE_ENGINE_DEVICE is {shown}\).*CPU"
+                ):
+                    acceleration.install_scoring_engine()
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error")
+                    acceleration.install_scoring_engine()
+
+    def test_scoring_engine_name_installs_the_engine(self):
+        """Asking for the name installs the enabled engine first."""
+        with mock.patch.object(acceleration, "install_scoring_engine") as install:
+            acceleration.scoring_engine_name()
+        install.assert_called_once_with()
 
     def test_rejects_an_object_that_is_not_an_engine_capsule(self):
         """Only a capsule named ``qiskit_paulice.engine`` is accepted."""

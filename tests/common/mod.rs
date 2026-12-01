@@ -164,6 +164,12 @@ pub enum Fault {
     LogicalCount = 2,
     /// The draw keeps duplicate shot positions.
     DrawDuplicates = 3,
+    /// Gamma sums every depolarizing block before any readout block.
+    GammaBlocksByKind = 4,
+    /// Every call but `ler_sample_score` empties the resident sample's shots
+    /// and leaves it to be reused. The header allows this, so it is not a
+    /// fault: conformance must still pass.
+    OverwritesSample = 5,
 }
 
 static FAULT: AtomicU8 = AtomicU8::new(Fault::None as u8);
@@ -174,6 +180,18 @@ pub fn inject(fault: Fault) {
 
 fn faulty(fault: Fault) -> bool {
     FAULT.load(Ordering::Relaxed) == fault as u8
+}
+
+/// Under `Fault::OverwritesSample`, what a call that shares the sample's
+/// buffers would leave of it.
+fn overwrite_sample(ctx: *mut Ctx) {
+    if !faulty(Fault::OverwritesSample) {
+        return;
+    }
+    if let Some(sample) = &mut unsafe { session(ctx) }.resident {
+        sample.offsets.iter_mut().for_each(|o| *o = 0);
+        sample.indices.clear();
+    }
 }
 
 /// The reference engine's table.
@@ -362,6 +380,7 @@ unsafe extern "C" fn gamma_batch(ctx: *mut Ctx, batch: *const GammaBatch) -> c_i
     if ctx.is_null() || batch.is_null() {
         return -1;
     }
+    overwrite_sample(ctx);
     let b = unsafe { &*batch };
     if b.n_candidates <= 0 || b.n_blocks <= 0 || b.nqubits <= 0 || b.nqubits > MAX_QUBITS {
         return -1;
@@ -392,8 +411,12 @@ unsafe extern "C" fn gamma_batch(ctx: *mut Ctx, batch: *const GammaBatch) -> c_i
         // Whether some row of `seeds` is read out through qubit `q`.
         let reads = |seeds: &[u64], q: usize| seeds.chunks_exact(row_words).any(|row| bit(row, q));
 
+        let mut order: Vec<usize> = (0..blocks.len()).collect();
+        if faulty(Fault::GammaBlocksByKind) {
+            order.sort_by_key(|&i| blocks[i].kind != NOISE_DEPOLARIZING);
+        }
         let mut acc = 0.0f64;
-        for (i, block) in blocks.iter().enumerate() {
+        for (i, block) in order.into_iter().map(|i| (i, &blocks[i])) {
             let mut count = if block.kind == NOISE_DEPOLARIZING {
                 // 15 per 2-qubit gate in ascending gate order; pairs row-major
                 // over (p0, p1) without the identity. The walk visits the gates
@@ -552,6 +575,7 @@ unsafe extern "C" fn ler_score(ctx: *mut Ctx, batch: *const LerBatch) -> c_int {
     if ctx.is_null() || batch.is_null() {
         return -1;
     }
+    overwrite_sample(ctx);
     let b = unsafe { &*batch };
     if b.n_shots <= 0 || b.n_generators <= 0 || b.n_indices < 0 || b.stride <= 0 {
         return -1;
@@ -579,6 +603,7 @@ unsafe extern "C" fn ler_draw_parity(ctx: *mut Ctx, req: *const LerDrawParity) -
     if ctx.is_null() || req.is_null() {
         return -1;
     }
+    overwrite_sample(ctx);
     let r = unsafe { &*req };
     if r.n_generators == 0 || r.n_tables == 0 || r.n_cdf == 0 || r.pos_stride == 0 || r.nshots == 0
     {

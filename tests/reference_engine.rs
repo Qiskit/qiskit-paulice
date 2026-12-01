@@ -24,7 +24,7 @@ fn the_reference_engine_passes_every_conformance_check() {
         _internal_r::engine::engine_name().as_deref(),
         Some("reference")
     );
-    assert_eq!(results.len(), 14);
+    assert_eq!(results.len(), 16);
     let not_passed: Vec<_> = results
         .iter()
         .filter(|(_, outcome, _)| *outcome != "passed")

@@ -25,11 +25,13 @@ installs as a dependency. Select the engine by name before the first call to
 The choice is final for the rest of the process: a second registration is refused.
 
 ``QISKIT_PAULICE_ENGINE_DEVICE`` sets the index of the device the engine opens. It defaults to
-``0``, and a value that is not an integer also means ``0``.
+``0`` when unset or empty. A value that is not an integer opens no device. If the engine opens
+no device, a ``RuntimeWarning`` says so and every candidate is scored on the CPU.
 
 :func:`qiskit_paulice.acceleration.scoring_engine_name` reports which engine is registered,
 and :func:`qiskit_paulice.acceleration.run_engine_conformance` checks the registered engine
-against the CPU.
+against the CPU. Both install the enabled engine first, so the choice is final once either is
+called.
 
 What the engine scores
 ======================

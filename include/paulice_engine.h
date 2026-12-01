@@ -271,7 +271,9 @@ typedef struct PauliceEngine {
     int (*ler_sample_score)(PauliceEngineCtx *ctx, const PauliceLerSampleScore *req);
 
     /// The stages of `ler_sample_score` on their own, for the conformance
-    /// suite. A transpose leaves no sample resident to reuse.
+    /// suite. Only `ler_sample_score` leaves a sample resident. Any other call
+    /// on the context may discard it, and qiskit-paulice never sets
+    /// `reuse_sample` after one.
     int (*ler_score)(PauliceEngineCtx *ctx, const PauliceLerBatch *batch);
     int (*ler_draw_parity)(PauliceEngineCtx *ctx, const PauliceLerDrawParity *req);
     int (*ler_transpose)(PauliceEngineCtx *ctx, const PauliceLerTranspose *req);

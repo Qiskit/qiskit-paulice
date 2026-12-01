@@ -44,6 +44,16 @@ fn scoring_engine_name() -> Option<String> {
     crate::engine::engine_name()
 }
 
+/// Whether the registered scoring engine opened a device, or `False` with no
+/// engine. The first call with an engine opens the device, for the rest of
+/// the process.
+#[pyfunction]
+fn scoring_engine_session_available(py: Python<'_>) -> bool {
+    // The session is opened once, so asking before registration must not
+    // settle it as absent.
+    crate::engine::engine_enabled() && py.detach(crate::engine::session_available)
+}
+
 /// Runs the engine conformance suite against the registered engine and
 /// returns `(check, outcome, detail)` for each check, where `outcome` is
 /// `"passed"`, `"failed"` or `"skipped"`.
@@ -69,6 +79,7 @@ fn _internal_r(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<NoiseModel>()?;
     m.add_function(wrap_pyfunction!(register_scoring_engine, m)?)?;
     m.add_function(wrap_pyfunction!(scoring_engine_name, m)?)?;
+    m.add_function(wrap_pyfunction!(scoring_engine_session_available, m)?)?;
     m.add_function(wrap_pyfunction!(run_engine_conformance, m)?)?;
     Ok(())
 }
