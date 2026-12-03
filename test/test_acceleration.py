@@ -67,7 +67,7 @@ class TestScoringEngineSeam(unittest.TestCase):
                 if device is not None:
                     os.environ["QISKIT_PAULICE_ENGINE_DEVICE"] = device
                 with self.assertWarnsRegex(
-                    RuntimeWarning, rf"fake .*QISKIT_PAULICE_ENGINE_DEVICE is {shown}\).*CPU"
+                    RuntimeWarning, rf"fake .*QISKIT_PAULICE_ENGINE_DEVICE is {shown}\).*itself"
                 ):
                     acceleration.install_scoring_engine()
                 with warnings.catch_warnings():
@@ -97,7 +97,7 @@ class TestScoringEngineSeam(unittest.TestCase):
 
     @unittest.skipUnless(os.environ.get("QISKIT_PAULICE_ENGINE"), "no engine is selected")
     def test_selected_engine_passes_conformance(self):
-        """The engine chosen through ``QISKIT_PAULICE_ENGINE`` matches the host."""
+        """The engine chosen through ``QISKIT_PAULICE_ENGINE`` matches the built-in scoring."""
         results = acceleration.run_engine_conformance()
         self.assertIsNotNone(acceleration.scoring_engine_name())
         for name, outcome, detail in results:

@@ -12,8 +12,8 @@
 
 """Optional scoring engines.
 
-Candidate checks are scored on the host unless a scoring engine is enabled. An
-engine is a separately installed package, selected through `Coheriq
+qiskit-paulice scores candidate checks itself unless a scoring engine is enabled.
+An engine is a separately installed package, selected through `Coheriq
 <https://github.com/Qiskit/coheriq>`_ before the first call to
 :func:`~qiskit_paulice.checks.add_pauli_checks`, either with
 ``coheriq.enable_engine(qiskit_paulice, "<engine>")`` or by setting
@@ -22,9 +22,9 @@ engine is a separately installed package, selected through `Coheriq
 The engine overrides one Coheriq candidate, :func:`scoring_engine`, to return
 its native scoring table. qiskit-paulice calls that table from native code, so
 there is no Python call per batch. An engine returns exactly the scores the
-host would, and declines, so that the host scores it instead, any work it
-cannot score that way. :func:`run_engine_conformance` checks an engine against
-the host.
+built-in scoring would, and declines any work it cannot score that way, which
+qiskit-paulice then scores itself. :func:`run_engine_conformance` checks an
+engine against the built-in scoring.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from ._internal._internal_r import (
 
 
 def _host_scoring_engine():
-    """Return the native scoring table to install, or ``None`` to score on the host.
+    """Return the native scoring table to install, or ``None`` for the built-in scoring.
 
     An engine overrides this to return a PyCapsule named
     ``qiskit_paulice.engine`` that carries a ``PauliceEngine`` table, as
@@ -68,7 +68,7 @@ def install_scoring_engine() -> None:
     use of the Coheriq domain, so the engine choice is final afterwards.
 
     Warns with a :class:`RuntimeWarning` if the engine registers but opens no
-    device, since every candidate is then scored on the CPU.
+    device, since qiskit-paulice then scores every candidate itself.
     """
     global _installed  # pylint: disable=global-statement
     with _install_lock:
@@ -85,7 +85,8 @@ def install_scoring_engine() -> None:
         setting = "unset" if device is None else repr(device)
         warnings.warn(
             f"The {_scoring_engine_name()} scoring engine opened no device "
-            f"(QISKIT_PAULICE_ENGINE_DEVICE is {setting}); candidates will be scored on the CPU.",
+            f"(QISKIT_PAULICE_ENGINE_DEVICE is {setting}); qiskit-paulice will score every "
+            "candidate itself.",
             RuntimeWarning,
             stacklevel=3,
         )
@@ -103,7 +104,7 @@ def scoring_engine_name() -> str | None:
 
 
 def run_engine_conformance() -> list[tuple[str, str, str]]:
-    """Check the installed engine against the host, bit for bit.
+    """Check the installed engine against the built-in scoring, bit for bit.
 
     Installs the enabled engine first. Returns ``(check, outcome, detail)``
     for every check, where ``outcome`` is ``"passed"``, ``"failed"`` or

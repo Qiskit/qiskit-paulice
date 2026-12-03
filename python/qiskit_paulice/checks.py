@@ -84,6 +84,11 @@ def add_pauli_checks(
     convergence of the cost function as more checks are added, as one may see convergence of the
     cost using fewer checks.
 
+    .. note::
+        The first call in a process installs the scoring engine enabled through Coheriq, if
+        any, and that choice is final for the rest of the process. See
+        :doc:`the scoring engine guide </guides/hpc_acceleration>`.
+
     Args:
         circuit: The Clifford circuit to dress with spacetime Pauli checks. Unless
             ``stabilizers`` is given, the circuit must be terminated with a measurement on at

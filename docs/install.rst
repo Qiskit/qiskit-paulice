@@ -66,12 +66,14 @@ If you installed the notebook dependencies, you can get started by running the n
 Optional: score candidate checks with an acceleration engine
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Candidate checks can be scored by a separately installed engine instead of on the CPU.
-Coheriq, which discovers and enables engines, is installed with qiskit-paulice, so only the
-engine package needs installing:
+qiskit-paulice scores candidate checks itself. A separately installed engine can take over
+some of that work, for example on a GPU. Coheriq, which discovers and enables engines, is
+installed with qiskit-paulice, so only the engine package needs installing:
 
 .. code:: sh
 
     pip install <engine-package>
 
-To enable the engine and see what it guarantees, read :doc:`the scoring engine guide <guides/hpc_acceleration>`.
+The engine's own documentation covers its installation, supported hardware and limits. To
+enable an engine and see what every engine guarantees, read
+:doc:`the scoring engine guide <guides/hpc_acceleration>`.
