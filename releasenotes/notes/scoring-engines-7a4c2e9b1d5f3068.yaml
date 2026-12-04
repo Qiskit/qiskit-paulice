@@ -1,0 +1,13 @@
+---
+features:
+  - |
+    Candidate checks for ``cost="gamma"`` and ``cost="LER"`` can now be scored by a
+    separately installed acceleration engine, enabled through Coheriq with
+    ``QISKIT_PAULICE_ENGINE=<name>`` or ``coheriq.enable_engine(qiskit_paulice, "<name>")``.
+    An engine returns the same costs as qiskit-paulice's built-in scoring, bit for bit,
+    and qiskit-paulice scores anything the engine cannot score that way itself. The new
+    :mod:`qiskit_paulice.acceleration` module checks an engine against the built-in
+    scoring.
+  - |
+    qiskit-paulice now depends on `Coheriq <https://github.com/Qiskit/coheriq>`_, which
+    discovers and enables acceleration engines.

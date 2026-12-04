@@ -33,6 +33,7 @@ from ._internal import pick_checks as _pick_checks
 from ._internal.conversion import convert_noise_model as _convert_noise_model
 from ._internal.conversion import convert_stabilizers as _convert_stabilizers
 from ._internal.utils import validate_terminal_measurements as _validate_terminal_measurements
+from .acceleration import install_scoring_engine as _install_scoring_engine
 from .checked_circuit import CheckedCircuit
 from .noise_models import NoiseModel
 
@@ -82,6 +83,11 @@ def add_pauli_checks(
     checks ranging from ``0`` to one check per target qubit. It can be instructive to view the
     convergence of the cost function as more checks are added, as one may see convergence of the
     cost using fewer checks.
+
+    .. note::
+        The first call in a process installs the scoring engine enabled through Coheriq, if
+        any, and that choice is final for the rest of the process. See
+        :doc:`the scoring engine guide </guides/hpc_acceleration>`.
 
     Args:
         circuit: The Clifford circuit to dress with spacetime Pauli checks. Unless
@@ -227,6 +233,7 @@ def add_pauli_checks(
     else:
         raise ValueError(f"Invalid cost value: {cost}")
 
+    _install_scoring_engine()
     _validate_terminal_measurements(circuit)
     has_measurements = any(inst.operation.name == "measure" for inst in circuit.data)
     if stabilizers is None and not has_measurements:
