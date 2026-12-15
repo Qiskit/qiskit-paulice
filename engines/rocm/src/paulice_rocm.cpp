@@ -41,6 +41,8 @@ extern "C" hipError_t paulice_launch_reduce(const int32_t *counts, const Paulice
                                             int n_blocks, int n_candidates, double *out_rates,
                                             hipStream_t stream);
 
+extern "C" hipError_t paulice_probe_device_code();
+
 extern "C" hipError_t paulice_launch_ler_score(const uint64_t *gen_words, int stride, int planes_end,
                                                int post_end, const uint32_t *offsets,
                                                const uint32_t *indices, int n_shots,
@@ -270,10 +272,16 @@ PauliceEngineCtx *paulice_rocm_create(int device_id) {
     // The kernels are written for a 64-wide wavefront: a ballot packs one
     // cumulant row per lane into a 64-bit column word, and a workgroup is one
     // wavefront. On a 32-wide device (e.g. RDNA) that packing is wrong and the
-    // scores come out silently incorrect, so refuse the device here and let the
-    // caller fall back to the CPU rather than return garbage.
+    // scores come out silently incorrect, so refuse the device here and let
+    // qiskit-paulice score everything itself rather than return garbage.
     hipDeviceProp_t props;
     if (hipGetDeviceProperties(&props, device_id) != hipSuccess || props.warpSize != 64) {
+        return nullptr;
+    }
+    // A device outside PAULICE_ROCM_ARCH has no code for the kernels, so every
+    // launch would fail; refuse it here so that qiskit-paulice warns.
+    if (paulice_probe_device_code() != hipSuccess) {
+        (void)hipGetLastError();
         return nullptr;
     }
     PauliceEngineCtx *ctx = new (std::nothrow) PauliceEngineCtx();

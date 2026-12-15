@@ -462,3 +462,10 @@ extern "C" hipError_t paulice_launch_reduce(const int32_t *counts, const Paulice
     reduce_kernel<<<grid, block, 0, stream>>>(counts, blocks, n_blocks, n_candidates, out_rates);
     return hipGetLastError();
 }
+
+extern "C" hipError_t paulice_probe_device_code() {
+    // Every source is built for the same GPU_TARGETS, so if this kernel has
+    // code for the current device, they all do.
+    hipFuncAttributes attributes;
+    return hipFuncGetAttributes(&attributes, reinterpret_cast<const void *>(&count_kernel));
+}

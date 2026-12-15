@@ -12,6 +12,12 @@
 
 #include "paulice_rocm.h"
 
+// The kernels implement version 1 of the interface. A version bump fails this
+// build until they are updated for it, rather than rebuilding them unchanged
+// under the new version.
+static_assert(PAULICE_ENGINE_ABI_VERSION == 1,
+              "paulice_engine.h has a new ABI version; update the ROCm engine for it");
+
 namespace {
 
 const PauliceEngine kEngine = {

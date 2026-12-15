@@ -12,8 +12,9 @@ The kernels need a GPU with 64-wide wavefronts, such as the AMD Instinct acceler
 - Built and loaded without a device in CI: `gfx950` and `gfx942`.
 - Other 64-wide targets can be compiled with `PAULICE_ROCM_ARCH`, but they are untested.
 
-On a GPU with 32-wide wavefronts (for example an RDNA-based Radeon), or with no GPU at
-all, the engine opens no device, and qiskit-paulice warns and scores everything itself.
+On a GPU with 32-wide wavefronts (for example an RDNA-based Radeon), on a GPU whose target
+was not among the `PAULICE_ROCM_ARCH` targets it was built for, or with no GPU at all, the
+engine opens no device, and qiskit-paulice warns and scores everything itself.
 
 ## Build and install
 
