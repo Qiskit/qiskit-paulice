@@ -20,7 +20,7 @@ engine opens no device, and qiskit-paulice warns and scores everything itself.
 
 The engine is not published as a wheel. It builds from a qiskit-paulice checkout,
 against `include/paulice_engine.h` from the same checkout, and is installed next to the
-qiskit-paulice built from that checkout. It needs CMake 3.21 or later and a ROCm install
+qiskit-paulice built from that checkout. It needs CMake 3.26 or later and a ROCm install
 with the HIP runtime and rocPRIM. From the root of the checkout:
 
 ```sh
@@ -65,13 +65,16 @@ with stabilizers.
 This engine also declines work past limits of its own kernels, defined in
 `src/paulice_rocm.h`:
 
-| Limit | Value | Why |
-|---|---|---|
-| `cost="gamma"` circuit width | 256 qubits | Propagation keeps a row's X and Z words in registers, specialised on 1 to 4 words |
-| `cost="LER"` packed scoring row | 1024 words | One wavefront holds a shot's accumulator in registers |
-| `cost="LER"` error generators | 65535 | The transpose uses the generator as its grid's y index |
+| Limit | Value | In circuit terms | Why |
+|---|---|---|---|
+| `cost="gamma"` circuit width | 256 qubits | 256 qubits | Propagation keeps a row's X and Z words in registers, specialised on 1 to 4 words |
+| `cost="LER"` error generators | 65535 | About 4,360 two-qubit gates with uniform depolarizing noise: 15 generators per gate, plus one per measured qubit with readout noise | The transpose uses the generator as its grid's y index |
+| `cost="LER"` packed scoring row | 1024 words | About 16,000 two-qubit gates: a row holds `2 * ceil(wires / 64)` words, with two wires per two-qubit gate and one per measured qubit, plus one word per 64 check or logical rows | One wavefront holds a shot's accumulator in registers |
+| `cost="LER"` draw memory | `min(generators, 4096)` bitsets of `ceil(shots / 64)` words in half the free device memory | 4096 bitsets of 100 million shots take 51 GB | The draw drops a generator's duplicate shots with one bitset per generator in flight; see `MIN_LANES` in `paulice_rocm_ler_sample_score` |
 
-It also declines any work whose device call fails.
+With uniform depolarizing noise the generator limit binds first. The row limit binds first
+only with a gate-wise noise model of three or fewer generators per gate.
+The engine also declines any work whose device call fails.
 
 For `cost="gamma"` the engine returns summed fault rates and qiskit-paulice applies the
 exponential function to them on the host, so the GPU's maths library never enters a score.
@@ -81,7 +84,7 @@ is reproducible across platforms.
 
 ## Check the engine on a GPU
 
-Conformance compares the engine with qiskit-paulice's built-in scoring, bit for bit, in 16
+Conformance compares the engine with qiskit-paulice's built-in scoring, bit for bit, in 17
 checks:
 
 ```sh
@@ -92,11 +95,17 @@ for name, outcome, detail in acceleration.run_engine_conformance():
 "
 ```
 
-Every check should report `passed`. Without a usable device qiskit-paulice warns that the
-engine opened no device and every check reports `skipped`, which is also what the CI
-workflow `engine_rocm.yml` checks. To run the full
-qiskit-paulice test suite through the engine:
+Every check should report `passed`, and the gamma width sweep,
+`device_matches_cpu_bit_for_bit`, should report that this engine accepted all seven
+widths: 4, 16, 40, 64, 128, 192 and 256 qubits. Without a usable device qiskit-paulice
+warns that the engine opened no device and every check reports `skipped`, which is also
+what the CI workflow `engine_rocm.yml` checks. To run the full qiskit-paulice test suite
+through the engine:
 
 ```sh
-QISKIT_PAULICE_ENGINE=rocm pytest test
+QISKIT_PAULICE_ENGINE=rocm pytest -W "error:The rocm scoring engine opened no device:RuntimeWarning" test
 ```
+
+The warning filter matters: without it, the suite also passes when the engine opens no
+device, since qiskit-paulice then only warns, scores everything itself, and skips the
+conformance checks.

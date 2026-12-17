@@ -11,8 +11,9 @@
 // that they have been altered from the originals.
 
 // The ROCm engine's entry points, which `engine_table.cpp` exports as a
-// `PauliceEngine` table. The structs are qiskit-paulice's, from the vendored
-// `paulice_engine.h`.
+// `PauliceEngine` table. The structs are qiskit-paulice's, from
+// `paulice_engine.h`, which the build reads from the checkout's `include/` or
+// from the copy in the engine's sdist.
 
 #ifndef PAULICE_ROCM_H
 #define PAULICE_ROCM_H

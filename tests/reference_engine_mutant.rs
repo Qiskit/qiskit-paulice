@@ -45,6 +45,7 @@ fn every_injected_fault_fails_conformance() {
     let draw = failures(Fault::DrawDuplicates);
     let by_kind = failures(Fault::GammaBlocksByKind);
     let overwrites = failures(Fault::OverwritesSample);
+    let prefix = failures(Fault::RowPrefix);
     let clean = failures(Fault::None);
     let _ = std::panic::take_hook();
 
@@ -78,6 +79,8 @@ fn every_injected_fault_fails_conformance() {
         by_kind,
         ["device_matches_cpu_across_noise_and_measurement_layouts"],
     );
+    // Every other LER check packs rows narrower than 64 words.
+    assert_eq!(prefix, ["device_scores_wide_rows_like_the_host"]);
     // The header lets every call but a draw discard the resident sample, so an
     // engine that overwrites it is still a conforming engine.
     assert!(overwrites.is_empty(), "{overwrites:?}");

@@ -8,6 +8,10 @@ on:
     paths:
       - 'engines/rocm/**'
       - 'include/**'
+      - 'src/engine.rs'
+      - 'src/python_interface.rs'
+      - 'python/qiskit_paulice/acceleration.py'
+      - 'tests/common/mod.rs'
       - '.github/workflows/engine_rocm.yml'
   pull_request:
     branches:
@@ -16,7 +20,13 @@ on:
     paths:
       - 'engines/rocm/**'
       - 'include/**'
+      - 'src/engine.rs'
+      - 'src/python_interface.rs'
+      - 'python/qiskit_paulice/acceleration.py'
+      - 'tests/common/mod.rs'
       - '.github/workflows/engine_rocm.yml'
+  schedule:
+    - cron: '0 1 * * *'
 
 jobs:
   build:

@@ -111,11 +111,21 @@ pub(crate) fn session_available() -> bool {
     device::session_available()
 }
 
-/// How one conformance check went.
+/// How one conformance check went. A pass carries what the check reported,
+/// such as which inputs the engine accepted, and is otherwise empty.
 pub enum CheckOutcome {
-    Passed,
+    Passed(String),
     Failed(String),
     Skipped(String),
+}
+
+thread_local! {
+    static CHECK_DETAIL: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// Sets what the running conformance check reports if it passes.
+fn report_detail(detail: String) {
+    CHECK_DETAIL.with(|d| *d.borrow_mut() = detail);
 }
 
 /// Runs every conformance check against the registered engine, in order.
@@ -123,8 +133,10 @@ pub enum CheckOutcome {
 /// The checks compare each engine entry point, and the evaluator paths that
 /// use them, with the host bit for bit. They are skipped when no engine is
 /// registered or no device session opens. The gamma width sweep lets an engine
-/// decline widths past its own limit. Every other input is small, at most 70
-/// qubits, and a decline fails the check.
+/// decline widths past its own limit, and reports which widths it accepted.
+/// Every other input is at most 70 qubits, and a decline fails the check; the
+/// widest, in `device_scores_wide_rows_like_the_host`, packs LER rows of 150
+/// words from about 35,000 generators.
 pub fn run_conformance() -> Vec<(&'static str, CheckOutcome)> {
     let checks = gamma_conformance::CHECKS
         .iter()
@@ -145,8 +157,11 @@ pub fn run_conformance() -> Vec<(&'static str, CheckOutcome)> {
             if let Some(why) = &ready {
                 return (name, CheckOutcome::Skipped(why.clone()));
             }
-            let outcome = match std::panic::catch_unwind(check) {
-                Ok(()) => CheckOutcome::Passed,
+            CHECK_DETAIL.with(|d| d.borrow_mut().clear());
+            let result = std::panic::catch_unwind(check);
+            let detail = CHECK_DETAIL.with(|d| d.take());
+            let outcome = match result {
+                Ok(()) => CheckOutcome::Passed(detail),
                 Err(payload) => CheckOutcome::Failed(
                     payload
                         .downcast_ref::<String>()
@@ -198,7 +213,7 @@ mod gamma_conformance {
 
     /// A small deterministic pseudo-random circuit, so the test pulls in no rng
     /// dependency and reproduces the same batch on every run.
-    fn sample_circuit(nqbits: usize, ngates: usize, seed: u64) -> CliffordCircuit {
+    pub(super) fn sample_circuit(nqbits: usize, ngates: usize, seed: u64) -> CliffordCircuit {
         let mut state = seed;
         let mut next = || {
             state = state
@@ -327,8 +342,10 @@ mod gamma_conformance {
         //     word, which brings in the multi-row-block path.
         //
         // An engine may decline widths past its own limit. Every width it
-        // takes must match the host, and it must take at least one.
-        let accepted = [
+        // takes must match the host, and it must take at least one. The pass
+        // reports which widths it took, since a launch failure at a width the
+        // engine should take looks like a decline.
+        let (accepted, declined): (Vec<_>, Vec<_>) = [
             (4, 24, 3),
             (16, 60, 16),
             (40, 120, 40),
@@ -338,11 +355,19 @@ mod gamma_conformance {
             (256, 420, 256),
         ]
         .into_iter()
-        .filter(|&(nqubits, ngates, nmeasured)| {
+        .partition(|&(nqubits, ngates, nmeasured)| {
             assert_parity(nqubits, ngates, nmeasured, nqubits as u64)
-        })
-        .count();
-        assert!(accepted > 0, "the device declined every batch");
+        });
+        assert!(!accepted.is_empty(), "the device declined every batch");
+        let widths = |shapes: &[(usize, usize, usize)]| {
+            let widths: Vec<String> = shapes.iter().map(|s| s.0.to_string()).collect();
+            widths.join(", ")
+        };
+        let mut detail = format!("accepted widths {}", widths(&accepted));
+        if !declined.is_empty() {
+            detail.push_str(&format!("; declined {}", widths(&declined)));
+        }
+        report_detail(detail);
     }
 
     /// The host sums gamma generator by generator, model by model, in the
@@ -755,6 +780,56 @@ mod ler_conformance {
         }
     }
 
+    /// Deep circuits whose packed rows are wider than 64 and 128 words. The
+    /// chains above stay under 10 words, so an engine that splits a row across
+    /// 64 lanes, as the ROCm one does, only reaches its second and third word
+    /// per lane here, along with the plane and signature boundaries inside them.
+    fn device_scores_wide_rows_like_the_host() {
+        let test = "LER scoring of wide packed rows";
+        if !device_or_note(test) {
+            return;
+        }
+        let models = [
+            UNoiseModel::UniformDepolarizing(UniformDepolarizing::new(0.0002)),
+            UNoiseModel::Readout(Readout::new(0.002)),
+        ];
+        let nqbits = 64;
+        let nshots = 4096;
+        let seed = 0x77DE_0000_u64;
+        let mut shapes = Vec::new();
+        for (ngates, min_stride) in [(4000usize, 64usize), (8000, 128)] {
+            let circuit =
+                super::gamma_conformance::sample_circuit(nqbits, ngates, seed ^ ngates as u64);
+            let coverage = chain_coverage(&circuit, &models, 0);
+            let (_, tables) = pack(&coverage, nqbits);
+            let stride = tables.stride();
+            assert!(
+                stride > min_stride && tables.ngen < 65535,
+                "{ngates} gates give stride {stride} and {} generators",
+                tables.ngen
+            );
+            let job = coverage.prepare_psr_ler_deferred(nshots, Some(seed));
+            if job.deferred().is_none() {
+                declined(test);
+            }
+            let (results, _) = device::ler_counts_batch(std::slice::from_ref(&job));
+            let Some(device) = results[0] else {
+                declined(test);
+            };
+            assert_eq!(
+                device,
+                host_counts(&coverage, nshots, seed),
+                "{ngates} gates: stride {stride}, {} generators",
+                tables.ngen
+            );
+            shapes.push(format!(
+                "stride {stride} words from {} generators",
+                tables.ngen
+            ));
+        }
+        report_detail(shapes.join("; "));
+    }
+
     /// Candidates that differ only in their check share generators, so the
     /// device draws once for the round. Each must still get exactly what it
     /// gets alone, and the candidates must differ, or one answer returned for
@@ -994,6 +1069,10 @@ mod ler_conformance {
         (
             "device_draws_and_scores_like_the_host",
             device_draws_and_scores_like_the_host,
+        ),
+        (
+            "device_scores_wide_rows_like_the_host",
+            device_scores_wide_rows_like_the_host,
         ),
         (
             "a_round_sharing_one_sample_scores_like_each_candidate_alone",
@@ -1920,7 +1999,7 @@ mod registration_tests {
     #[test]
     fn conformance_skips_every_check_without_an_engine() {
         let outcomes = run_conformance();
-        assert_eq!(outcomes.len(), 16);
+        assert_eq!(outcomes.len(), 17);
         for (name, outcome) in &outcomes {
             assert!(matches!(outcome, CheckOutcome::Skipped(_)), "{name} ran");
         }

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.26)
 
 # GPU_TARGETS (default gfx950) takes a semicolon- or comma-separated list of
 # offload targets for a fat binary.
