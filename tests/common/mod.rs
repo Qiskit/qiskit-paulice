@@ -170,6 +170,9 @@ pub enum Fault {
     /// and leaves it to be reused. The header allows this, so it is not a
     /// fault: conformance must still pass.
     OverwritesSample = 5,
+    /// Scoring reads only the first 64 words of each row, as a kernel that
+    /// never reached its second word per lane would.
+    RowPrefix = 6,
 }
 
 static FAULT: AtomicU8 = AtomicU8::new(Fault::None as u8);
@@ -547,13 +550,18 @@ fn score(
     let mut accepted = 0;
     let mut logical = 0;
     let mut acc = vec![0u64; stride];
+    let read = if faulty(Fault::RowPrefix) {
+        stride.min(64)
+    } else {
+        stride
+    };
     for shot in offsets.windows(2) {
         if shot[0] == shot[1] {
             continue;
         }
         acc.iter_mut().for_each(|w| *w = 0);
         for &g in &indices[shot[0] as usize..shot[1] as usize] {
-            let row = &rows[g as usize * stride..(g as usize + 1) * stride];
+            let row = &rows[g as usize * stride..g as usize * stride + read];
             acc.iter_mut().zip(row).for_each(|(a, r)| *a ^= r);
         }
         let identity = acc[..planes_end].iter().all(|&w| w == 0);
@@ -759,7 +767,7 @@ pub fn run() -> Vec<(&'static str, &'static str, String)> {
     _internal_r::engine::run_conformance()
         .into_iter()
         .map(|(name, outcome)| match outcome {
-            _internal_r::engine::CheckOutcome::Passed => (name, "passed", String::new()),
+            _internal_r::engine::CheckOutcome::Passed(d) => (name, "passed", d),
             _internal_r::engine::CheckOutcome::Failed(d) => (name, "failed", d),
             _internal_r::engine::CheckOutcome::Skipped(d) => (name, "skipped", d),
         })

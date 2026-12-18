@@ -63,7 +63,7 @@ fn run_engine_conformance(py: Python<'_>) -> Vec<(String, String, String)> {
         .into_iter()
         .map(|(name, outcome)| {
             let (status, detail) = match outcome {
-                crate::engine::CheckOutcome::Passed => ("passed", String::new()),
+                crate::engine::CheckOutcome::Passed(detail) => ("passed", detail),
                 crate::engine::CheckOutcome::Failed(why) => ("failed", why),
                 crate::engine::CheckOutcome::Skipped(why) => ("skipped", why),
             };

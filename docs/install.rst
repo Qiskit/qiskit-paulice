@@ -77,3 +77,26 @@ installed with qiskit-paulice, so only the engine package needs installing:
 The engine's own documentation covers its installation, supported hardware and limits. To
 enable an engine and see what every engine guarantees, read
 :doc:`the scoring engine guide <guides/hpc_acceleration>`.
+
+The ROCm engine
+"""""""""""""""
+
+The ``engines/rocm`` directory of this repository holds ``qiskit-paulice-rocm``, an engine
+named ``rocm`` that scores on an AMD GPU with 64-wide wavefronts; it has been validated
+on an AMD Instinct MI355X. It is not published as a wheel: it builds from a checkout,
+after qiskit-paulice itself, and needs CMake 3.26 or later and a ROCm install with the
+HIP runtime and rocPRIM:
+
+.. code:: sh
+
+    pip install .
+    pip install ./engines/rocm
+
+``ROCM_PATH`` (default ``/opt/rocm``) locates the toolchain, and ``PAULICE_ROCM_ARCH``
+(default ``gfx950``) takes a comma-separated list of GPU targets to compile for. Then
+run with ``QISKIT_PAULICE_ENGINE=rocm``. On a GPU with 32-wide wavefronts, on a GPU whose
+target was not among the ``PAULICE_ROCM_ARCH`` targets the engine was built for, or with no
+GPU at all, the engine opens no device, and qiskit-paulice warns and scores everything
+itself. Setting ``PAULICE_ROCM_PROFILE=1``
+prints the time of each device stage to standard error. ``engines/rocm/README.md`` lists
+the supported devices, the engine's limits, and how to run the conformance checks on a GPU.

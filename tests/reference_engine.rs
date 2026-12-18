@@ -24,10 +24,15 @@ fn the_reference_engine_passes_every_conformance_check() {
         _internal_r::engine::engine_name().as_deref(),
         Some("reference")
     );
-    assert_eq!(results.len(), 16);
+    assert_eq!(results.len(), 17);
     let not_passed: Vec<_> = results
         .iter()
         .filter(|(_, outcome, _)| *outcome != "passed")
         .collect();
     assert!(not_passed.is_empty(), "{not_passed:#?}");
+    let sweep = results
+        .iter()
+        .find(|(name, _, _)| *name == "device_matches_cpu_bit_for_bit")
+        .expect("the gamma width sweep runs");
+    assert_eq!(sweep.2, "accepted widths 4, 16, 40, 64, 128, 192, 256");
 }

@@ -1,0 +1,8 @@
+---
+features:
+  - |
+    The repository now holds ``qiskit-paulice-rocm`` in ``engines/rocm``, a scoring engine
+    named ``rocm`` that scores candidate checks for ``cost="gamma"`` and ``cost="LER"`` on
+    AMD GPUs with 64-wide wavefronts, such as the AMD Instinct accelerators. It is built
+    from a checkout and not published as a wheel; see ``engines/rocm/README.md``. Enable it
+    with ``QISKIT_PAULICE_ENGINE=rocm``.
